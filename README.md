@@ -1,0 +1,2 @@
+- [ ] make reproduction rules adjustable
+- [ ] extending state spaces with memory
