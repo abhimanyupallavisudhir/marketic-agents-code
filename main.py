@@ -213,10 +213,10 @@ class TatonnementCombinatorial(EquilibriumComputer):
         raise Exception(
             "Tatonnement did not converge within the maximum number of iterations."
         )
-    
+
     def _is_equilibrium(self, excess_demand: list[float]) -> bool:
         return all(abs(ed) <= self.tol for ed in excess_demand)
-    
+
     def _update_prices(
         self, prices: list[float], excess_demand: list[float]
     ) -> list[float]:
@@ -279,12 +279,12 @@ class DeepMarket(Agent):
             self.subagent_cashes[self.current_owner_id] += price
             self.current_owner.reward(price)
 
-        # transfer ownership
-        self.current_owner_id = winning_bidder_id
-
         # charge price
         self.subagent_cashes[winning_bidder_id] -= price
-        self.current_owner.reward(-price)
+        self.subagents[winning_bidder_id].reward(-price)
+
+        # transfer ownership
+        self.current_owner_id = winning_bidder_id
 
         # charge rent
         self.current_owner.reward(
@@ -311,6 +311,53 @@ class DeepMarket(Agent):
             self.current_owner.reward(reward)
 
 
+class FactorPOMDP(POMDP):
+    State: type = list[float]  # vector of goods
+    Observation: type = list[float]  # vector of observed goods
+
+    def exercised_right(
+        self, observation: list[float], action, full_state, agent=None
+    ) -> list[float]:  # -> State
+        """given some observed goods, what are the "true" goods underlying which will be transformed
+        by the agent's actions?
+        
+        make sure that observe(exercised_right(observation, ...))) == observation
+        and action(exercised_right(observe(state)))) + (full_state - state) == action(full_state)
+        """
+        pass
+
+    def run(self, agent: "WideMarket", state_zero, n_steps: int):
+        state = state_zero
+        history = []
+        for t in range(n_steps):
+            observation = self.observe(state)
+            # actions = {trader_ID: {"observation": vector, "action": action}, ...}
+            commands: dict[UUID, dict] = agent.policy(observation)
+
+            assert sum(command["observation"] for command in commands.values()) <= observation
+            assert sum(self.exercised_right(command["observation"], command["action"], state, agent) for command in commands.values()) <= state
+
+            for trader_id, command in commands.items():
+                exercised_substate = self.exercised_right(
+                    observation=command["observation"], action=command["action"], full_state=state, agent=agent.subagents[trader_id]
+                )
+                command["exercised_state"] = exercised_substate
+                substate_new = self.transition(exercised_substate, command["action"])
+                reward = self.reward(exercised_substate, command["action"], substate_new)
+                commands[trader_id]["reward"] = reward
+                commands[trader_id]["state_new"] = substate_new
+            
+            # recombine state
+            state_new = state + sum(
+                command["state_new"] - command["exercised_state"] for command in commands.values()
+            ) 
+            rewards = {trader_id: command["reward"] for trader_id, command in commands.items()}
+            agent.reward(rewards)
+            history.append((state, commands, rewards, state_new))
+            state = state_new
+        return history
+
+
 class WideMarket(Agent):
     # assumes that the state space is a vector space of "goods"
 
@@ -328,7 +375,7 @@ class WideMarket(Agent):
         self.rent = rent
         self.mechanism = mechanism
         self.t = 0
-    
+
     def agent_father(self, t: int):
         # create new agents; allocate wealth and properties to them, perhaps taking from existing agents
         pass
@@ -344,11 +391,54 @@ class WideMarket(Agent):
             for trader_id, trader in self.subagents.items()
         }
 
-        # compute allocations and prices
+        # compute allocations: dict[UUID, list[float]] and prices: list[float]
         allocations, prices = self.mechanism.compute(
             demands, self.subagent_cashes, item=observation
         )
 
+        # compute wealth transfers
+        for subagent_id in self.subagent_cashes:
+            credit = sum(
+                prices[i] * self.subagent_properties[subagent_id][i] for i in range(len(prices))
+            )
+            debit = sum(
+                prices[i] * allocations[subagent_id][i] for i in range(len(prices))
+            )
+            self.subagent_cashes[subagent_id] += credit - debit
+            self.subagents[subagent_id].reward(credit - debit)
+
+            # charge rent
+            self.subagents[subagent_id].reward(
+                -self.rent * self.subagent_cashes[subagent_id]
+            )
         
+        # transfer ownerships
+        self.subagent_properties = allocations
+
+        self._auction_history.append(
+            {
+                "demands": demands,
+                "allocations": allocations,
+                "prices": prices,
+            }
+        )
+
+    def policy(self, observation):
+        self.auction(observation)
+        commands = {}
+        for trader_id, trader in self.subagents.items():
+            commands[trader_id] = {
+                "observation": self.subagent_properties[trader_id],
+                "action": trader.policy(self.subagent_properties[trader_id]),
+            }
+        return commands
+    
+    def reward(self, rewards: dict[UUID, float]):
+        # allocate rewards to current owners
+        for trader_id, reward in rewards.items():
+            self.subagent_cashes[trader_id] += reward
+            self.subagents[trader_id].reward(reward)
+
 
         
+
