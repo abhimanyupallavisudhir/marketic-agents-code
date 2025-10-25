@@ -1,13 +1,13 @@
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Collection
 from uuid import UUID, uuid4
 
 
 @dataclass
 class POMDP:
-    State: type
-    Action: type
-    Observation: type
+    State: type | Collection
+    Action: type | Collection
+    Observation: type | Collection
 
     def transition(self, state, action):  # -> State
         pass  # return state
@@ -31,6 +31,12 @@ class POMDP:
             state = state_new
         return history
 
+
+class MDP(POMDP):
+    # Observation = State
+
+    def observe(self, state):  # -> Observation
+        return state
 
 class Agent:
     def __init__(self, pomdp: POMDP):
@@ -357,6 +363,9 @@ class FactorPOMDP(POMDP):
             state = state_new
         return history
 
+class FactorMDP(FactorPOMDP, MDP):
+    def exercised_right(self, observation, action, full_state, agent=None):
+        return observation
 
 class WideMarket(Agent):
     # assumes that the state space is a vector space of "goods"
