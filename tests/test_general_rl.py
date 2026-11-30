@@ -12,9 +12,11 @@ from marketic_agents.general_rl import (
     StagHuntGridworldMDP,
 )
 from marketic_agents.rl_baselines import (
+    ConstrainedIQL,
     DeepSequentialRLMarket,
     IndependentQLearning,
     JointQLearning,
+    ValueDecompositionNetwork,
 )
 
 
@@ -115,3 +117,65 @@ def test_stag_hunt_spot_failure_and_coasean_firm_fix():
         wm_firm.run_episode(6, rng=rng, train=True)
     firm_ret = wm_firm.run_episode(6, rng=rng, train=False)["total_reward"]
     assert firm_ret == pytest.approx(20.0, abs=1e-6)
+
+
+def test_wide_beats_constrained_iql_and_constrained_vdn_on_contested_dock():
+    """Control for identical capacity constraints & local rewards: price backprop drives the gain."""
+    env = ContestedDockGridworldMDP(gamma=0.9)
+    opt = env.optimal_discounted_return()
+
+    w_s, ciql_s, cvdn_s = [], [], []
+    for seed in range(4):
+        rng = np.random.default_rng(700 + seed)
+        wm = DiscreteWideMarket(env, init_bid=16.0, lr=0.4, epsilon=0.08, epsilon_decay=0.985)
+        for _ in range(200):
+            wm.run_episode(3, rng=rng, train=True)
+        w_s.append(np.mean([wm.run_episode(3, rng=rng, train=False)["discounted_return"] / opt for _ in range(5)]))
+
+        ciql = ConstrainedIQL(env, lr=0.4, init_q=16.0, epsilon=0.1, epsilon_decay=0.985)
+        for _ in range(200):
+            ciql.run_episode(3, rng=rng, train=True)
+        ciql_s.append(np.mean([ciql.run_episode(3, rng=rng, train=False)["discounted_return"] / opt for _ in range(5)]))
+
+        cvdn = ValueDecompositionNetwork(env, lr=0.5, init_q=10.0, epsilon=0.15, epsilon_decay=0.985, constrained=True)
+        for _ in range(200):
+            cvdn.run_episode(3, rng=rng, train=True)
+        cvdn_s.append(np.mean([cvdn.run_episode(3, rng=rng, train=False)["discounted_return"] / opt for _ in range(5)]))
+
+    assert np.mean(w_s) > 0.90
+    assert np.mean(w_s) > np.mean(ciql_s) + 0.20
+    assert np.mean(w_s) > np.mean(cvdn_s) + 0.30
+
+
+def test_binding_budget_wide_compounds_on_dense_queueing():
+    """True hard budgets (w0=2.0, zero floor, Kelly 0.25) compound wealth and learn on dense Queueing."""
+    env = MultiServerQueueMDP(max_q=3, gamma=0.9)
+    rng_ref = np.random.default_rng(42)
+    ref_rets = []
+    for _ in range(40):
+        s = env.reset(rng_ref)
+        rs = []
+        for _ in range(15):
+            s, rl, _ = env.step_entities(s, env.myopic_optimal_action(s), rng=rng_ref)
+            rs.append(sum(rl))
+        ref_rets.append(sum((0.9**t) * r for t, r in enumerate(rs)))
+    ref = float(np.mean(ref_rets))
+
+    rng = np.random.default_rng(801)
+    mb = DiscreteWideMarket(
+        env,
+        init_bid=15.0,
+        lr=0.3,
+        initial_wealth=2.0,
+        epsilon=0.1,
+        epsilon_decay=0.985,
+        enforce_hard_budget=True,
+        risk_fraction=0.25,
+    )
+    for _ in range(45):
+        mb.run_episode(15, rng=rng, train=True)
+    score = float(np.mean([mb.run_episode(15, rng=rng, train=False)["discounted_return"] / ref for _ in range(5)]))
+    # Wealth must remain strictly non-negative everywhere, compound far above w0=2.0, and learn >0.88!
+    assert all(w >= 0.0 for w in mb.wealths.values())
+    assert max(mb.wealths.values()) > 30.0
+    assert score > 0.88

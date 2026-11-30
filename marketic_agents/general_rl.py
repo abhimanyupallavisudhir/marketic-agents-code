@@ -154,6 +154,8 @@ class DiscreteWideMarket:
         epsilon_decay: float = 0.99,
         min_epsilon: float = 0.0,
         coasean_traders: Sequence[CoaseanBundleTrader] = (),
+        enforce_hard_budget: bool = False,
+        risk_fraction: float = 1.0,
     ):
         self.env = env
         self.gamma = env.gamma
@@ -163,7 +165,9 @@ class DiscreteWideMarket:
         self.epsilon = float(epsilon)
         self.epsilon_decay = float(epsilon_decay)
         self.min_epsilon = float(min_epsilon)
-        self.clearing = QuasilinearFisherClearing()
+        self.enforce_hard_budget = bool(enforce_hard_budget)
+        self.risk_fraction = float(risk_fraction)
+        self.clearing = QuasilinearFisherClearing(tol=1e-8)
 
         # Local bid tables: q_tables[k][(u_k, a_k)] -> estimated gross value
         self.q_tables: list[dict[tuple[Any, Any], float]] = [
@@ -237,8 +241,9 @@ class DiscreteWideMarket:
                         inp[0, K:] = dem
                     q_val = max(0.0, self._get_q(k, state[k], a_k))
                     w_val = self._get_wealth(k, a_k)
+                    b_val = (self.risk_fraction * w_val) if self.enforce_hard_budget else w_val
                     bids.append(
-                        AgentBid(aid, budget=w_val, inputs=inp, values=np.array([q_val]))
+                        AgentBid(aid, budget=b_val, inputs=inp, values=np.array([q_val]))
                     )
                     bid_meta[aid] = ("local", (k, a_k, dem))
 
@@ -409,13 +414,25 @@ class DiscreteWideMarket:
                     dem_sel = self.env.resource_demand(k, state[k], a_sel)
                     rem_caps = np.maximum(0.0, rem_caps - dem_sel)
                 if train:
-                    dem_sel = self.env.resource_demand(k, state[k], a_sel)
-                    cost_k = float(p_ent[k]) + (
-                        float(np.dot(p_res, dem_sel)) if R > 0 else 0.0
-                    )
-                    self.wealths[(k, a_sel)] = max(
-                        1.0, self._get_wealth(k, a_sel) - cost_k
-                    )
+                    if self.enforce_hard_budget:
+                        # Exact Fisher lottery-ticket settlement: every local specialist pays
+                        # its exact Fisher expenditure p . q_a <= risk_fraction * w_a (never negative,
+                        # zero artificial wealth floor, exact unbiased expected profit!).
+                        for a_idx, a_k in enumerate(acts_k):
+                            aid = f"L_{k}_{a_idx}"
+                            spend_a = float(np.dot(res.prices, res.allocations[aid]))
+                            if spend_a > 0.0:
+                                self.wealths[(k, a_k)] = max(
+                                    0.0, self._get_wealth(k, a_k) - spend_a
+                                )
+                    else:
+                        dem_sel = self.env.resource_demand(k, state[k], a_sel)
+                        cost_k = float(p_ent[k]) + (
+                            float(np.dot(p_res, dem_sel)) if R > 0 else 0.0
+                        )
+                        self.wealths[(k, a_sel)] = max(
+                            1.0, self._get_wealth(k, a_sel) - cost_k
+                        )
 
             # Execute discrete joint action in the RL environment
             next_state, per_ent_rewards, done = self.env.step_entities(

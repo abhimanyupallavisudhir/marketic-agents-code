@@ -59,10 +59,12 @@ from .general_rl import (
     StagHuntGridworldMDP,
 )
 from .rl_baselines import (
+    ConstrainedIQL,
     DeepJointRLMarket,
     DeepSequentialRLMarket,
     IndependentQLearning,
     JointQLearning,
+    ValueDecompositionNetwork,
 )
 
 __all__ = [

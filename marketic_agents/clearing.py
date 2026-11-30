@@ -253,7 +253,7 @@ class QuasilinearFisherClearing:
        primal-dual SLSQP refinement) for general multi-good Leontief/linear markets.
     """
 
-    def __init__(self, tol: float = 1e-9):
+    def __init__(self, tol: float = 1e-11):
         self.tol = tol
 
     def clear(
@@ -449,7 +449,7 @@ class QuasilinearFisherClearing:
             jac=True,
             bounds=bounds,
             constraints=[{"type": "ineq", "fun": supply_fun, "jac": supply_jac}],
-            options={"ftol": 1e-12, "maxiter": 1000},
+            options={"ftol": self.tol, "maxiter": 400},
         )
 
         # If SLSQP didn't converge tightly, try from a second feasible point (LP warm start)
@@ -466,7 +466,7 @@ class QuasilinearFisherClearing:
                 jac=True,
                 bounds=bounds,
                 constraints=[{"type": "ineq", "fun": supply_fun, "jac": supply_jac}],
-                options={"ftol": 1e-12, "maxiter": 1500},
+                options={"ftol": 1e-10, "maxiter": 1000},
             )
             if res2.fun < res.fun and np.all(supply_fun(res2.x) >= -1e-6):
                 res = res2
