@@ -48,6 +48,22 @@ from .analysis import (
     verify_nn_backprop_equivalence,
     verify_pagerank_duality,
 )
+from .general_rl import (
+    CoaseanBundleTrader,
+    ContestedDockGridworldMDP,
+    DiscreteWideMarket,
+    MultiRobotGridworldMDP,
+    MultiServerQueueMDP,
+    MultiStackBlocksWorldMDP,
+    ResourceCoupledMDP,
+    StagHuntGridworldMDP,
+)
+from .rl_baselines import (
+    DeepJointRLMarket,
+    DeepSequentialRLMarket,
+    IndependentQLearning,
+    JointQLearning,
+)
 
 __all__ = [
     "POMDP",
