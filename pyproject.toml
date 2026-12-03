@@ -16,6 +16,7 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["pytest>=8.0"]
+neural = ["torch>=2.0"]  # neural Deep Market baseline (DeepMarketNeural)
 
 [tool.setuptools.packages.find]
 include = ["marketic_agents*"]
