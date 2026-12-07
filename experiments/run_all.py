@@ -483,13 +483,13 @@ def plot_wealth_trap_and_monopoly(res: dict) -> None:
 
     # Panel A: Reward trajectory
     ax = axes[0]
-    ax.plot(ts, wt["wide_rewards"], lw=2.2, color="#1b7837", label="Wide Market (w/ overbidder)")
-    ax.plot(ts, wt["wide_clean_rewards"], lw=1.6, ls="--", color="#5aae61", label="Wide Market (clean)")
-    ax.plot(ts, wt["deep_rewards"], lw=2.2, color="#b2182b", label="Deep Market (locked-in)")
+    ax.plot(ts, wt["wide_rewards"], lw=2.2, color="#1b7837", label="Wide market, with overbidder")
+    ax.plot(ts, wt["wide_clean_rewards"], lw=1.6, ls="--", color="#5aae61", label="Wide market, no overbidder")
+    ax.plot(ts, wt["deep_rewards"], lw=2.2, color="#b2182b", label="Deep market (locked in)")
     ax.axhline(10.0, ls=":", color="black", lw=1, label="Optimum ($10.0$)")
     ax.set_xlabel("Step $t$")
     ax.set_ylabel("Per-step reward")
-    ax.set_title("(a) Escape from wealth-trap")
+    ax.set_title("(a) Escape from a wealth trap")
     ax.set_ylim(0, 11.2)
     ax.grid(alpha=0.25)
     ax.legend(loc="center right", bbox_to_anchor=(1.0, 0.70), frameon=True, framealpha=0.92, edgecolor="none")
@@ -510,9 +510,9 @@ def plot_wealth_trap_and_monopoly(res: dict) -> None:
     mo = res["monopoly"]
     eps = np.arange(1, len(mo["vickrey_monopoly_mean"]) + 1)
     for key, color, ls, label in [
-        ("vickrey_cloned", "#1b7837", "-", "Vickrey + 2-clones (opt $10$)"),
-        ("first_price", "#2166ac", "--", "First-Price, no clones (opt $10$)"),
-        ("vickrey_monopoly", "#b2182b", "-", "Vickrey, no clones (subopt $6$)"),
+        ("vickrey_cloned", "#1b7837", "-", "Vickrey, two copies (opt. $10$)"),
+        ("first_price", "#2166ac", "--", "First-price, one copy (opt. $10$)"),
+        ("vickrey_monopoly", "#b2182b", "-", "Vickrey, one copy (subopt. $6$)"),
     ]:
         mu = np.array(mo[f"{key}_mean"])
         sd = np.array(mo[f"{key}_std"])
